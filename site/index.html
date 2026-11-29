@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="對著鏡頭做出指定的表情，AI 即時偵測你的臉部動作。畫面只在你的瀏覽器裡處理，不會上傳。">
+  <meta name="theme-color" content="#ffe3ef">
+  <title>表情挑戰｜對著鏡頭做出指定表情</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%93%B8%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <span class="logo">表情挑戰<span class="spark" aria-hidden="true">✦</span></span>
+    <nav class="modes" role="tablist" aria-label="選擇模式">
+      <button role="tab" id="tab-game" aria-selected="true">鏡頭闖關</button>
+      <button role="tab" id="tab-photo" aria-selected="false">用照片練習</button>
+    </nav>
+    <a class="credit" href="https://yunyu-web-digital-profile.vercel.app">© 2026 Yunyu Hu</a>
+  </header>
+
+  <main>
+    <!-- 鏡頭闖關 -->
+    <section id="game" class="booth" aria-label="鏡頭闖關">
+      <div class="stage">
+        <div class="frame" id="frame">
+          <video id="video" playsinline muted aria-label="鏡頭畫面（左右翻轉，像照鏡子）"></video>
+          <canvas id="overlay" aria-hidden="true"></canvas>
+          <div class="flash" id="flash" aria-hidden="true"></div>
+
+          <div class="cover" id="cover">
+            <div class="cover-card">
+              <p class="big-emoji" aria-hidden="true">📸</p>
+              <h1>對著鏡頭，做出指定的表情</h1>
+              <p>一局 8 關。量表衝滿、撐住 1 秒就過關，越快分數越高。</p>
+              <ul class="promise">
+                <li>畫面只在你的瀏覽器裡處理，<b>不會上傳、不會存檔</b></li>
+                <li>光線充足、正臉對著鏡頭比較準</li>
+              </ul>
+              <button class="btn big" id="start" type="button">打開鏡頭開始</button>
+              <p class="status" id="cover-status" role="status"></p>
+            </div>
+          </div>
+
+          <div class="countdown" id="countdown" hidden aria-live="assertive"></div>
+          <div class="sticker" id="sticker" hidden></div>
+          <div class="hud" id="hud" hidden>
+            <span class="pill" id="round-label">第 1 / 8 關</span>
+            <span class="pill" id="time-left">6.0 秒</span>
+            <span class="pill score" id="score-label">0 分</span>
+          </div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="mesh" checked> 顯示 AI 追蹤的臉部特徵點</label>
+      </div>
+
+      <aside class="side">
+        <div class="target" id="target-card">
+          <p class="t-label">這一關</p>
+          <p class="t-emoji" id="t-emoji" aria-hidden="true">😄</p>
+          <p class="t-name" id="t-name">準備好了嗎？</p>
+          <p class="t-hint" id="t-hint">按下開始後，這裡會出題</p>
+        </div>
+        <div class="meter-card">
+          <div class="meter-head"><span>完成度</span><b id="meter-value">0%</b></div>
+          <div class="meter" role="meter" aria-label="目前表情的完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="meter">
+            <div class="meter-fill" id="meter-fill"></div>
+            <div class="meter-goal" aria-hidden="true"></div>
+          </div>
+          <div class="hold" aria-hidden="true"><div class="hold-fill" id="hold-fill"></div></div>
+          <p class="meter-note">衝過虛線、撐住 1 秒</p>
+          <canvas id="spark" width="300" height="70" aria-label="最近 3 秒的完成度變化"></canvas>
+        </div>
+        <button class="btn ghost" id="quit" type="button" hidden>結束這局</button>
+      </aside>
+    </section>
+
+    <!-- 結算 -->
+    <section id="result" class="result" hidden aria-labelledby="result-title">
+      <div class="result-head">
+        <div>
+          <p class="t-label">這局成績</p>
+          <h2 id="result-title"><span id="total">0</span> 分</h2>
+          <p class="sub" id="result-sub"></p>
+        </div>
+        <div class="result-actions">
+          <button class="btn" id="again" type="button">再玩一次</button>
+          <button class="btn ghost" id="download" type="button">下載拍貼條</button>
+        </div>
+      </div>
+      <div class="strip" id="strip" aria-label="每一關過關的瞬間"></div>
+      <div class="chart-card">
+        <h3>每一關花了幾秒</h3>
+        <div class="bars" id="bars"></div>
+      </div>
+      <p class="sub">截圖只在這個頁面裡，關掉就會消失。按「下載拍貼條」才會存到你的電腦。</p>
+    </section>
+
+    <!-- 用照片練習 -->
+    <section id="photo" class="photo" hidden aria-label="用照片練習">
+      <div class="photo-left">
+        <h2>用一張照片看看 AI 讀到什麼</h2>
+        <p class="sub">沒有鏡頭也能玩：選一張正面照，看 52 種臉部動作的強度排行。照片只在你的瀏覽器裡處理，不會上傳。</p>
+        <label class="btn" for="photo-input">選一張照片</label>
+        <input type="file" id="photo-input" accept="image/*" hidden>
+        <p class="status" id="photo-status" role="status"></p>
+        <div class="photo-frame"><canvas id="photo-canvas" aria-label="照片與偵測到的臉部特徵點"></canvas></div>
+      </div>
+      <div class="photo-right">
+        <h3>這張照片最明顯的臉部動作</h3>
+        <ol class="ranking" id="ranking"><li class="empty">選一張照片後，這裡會列出前 10 名</li></ol>
+        <h3>對照挑戰題目</h3>
+        <div class="checks" id="checks"></div>
+      </div>
+    </section>
+
+    <details class="about">
+      <summary>關於這個作品</summary>
+      <div class="about-body">
+        <p>使用 Google 的 MediaPipe Face Landmarker，在瀏覽器裡即時找出 478 個臉部特徵點，並算出 52 種臉部動作的強度（例如嘴角上揚、眉毛下壓、下巴張開）。每個題目由幾種動作組合判斷，例如「驚訝」看下巴張開與眉毛上揚。</p>
+        <p>這個遊戲只判斷你<b>做了什麼臉部動作</b>，不推論你的情緒、個性或身分。鏡頭畫面與照片都不會離開你的裝置，也沒有伺服器。</p>
+        <p class="links"><a href="https://github.com/Yunyuhu/Expression-Challenge">原始碼</a><a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker">MediaPipe Face Landmarker</a><a href="https://yunyu-web-digital-profile.vercel.app">作者作品集</a></p>
+      </div>
+    </details>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
