@@ -144,3 +144,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 14px 20px 48px; display: grid
   .bars { gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* 網址加 ?debug 時顯示每題即時數值，用來調整門檻 */
+.debug{position:fixed;left:8px;bottom:8px;z-index:50;margin:0;padding:8px 10px;max-width:calc(100vw - 16px);overflow:auto;
+  background:rgba(45,40,51,.88);color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;border-radius:8px;white-space:pre}

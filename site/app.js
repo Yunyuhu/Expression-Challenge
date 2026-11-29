@@ -6,17 +6,51 @@ const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/f
 const $ = id => document.getElementById(id);
 const avg = (...v) => v.reduce((a, b) => a + b, 0) / v.length;
 
-/* 題目：用 52 種臉部動作（blendshapes）組合出每個表情的完成度；th 是過關門檻 */
+/* 題目：用 52 種臉部動作（blendshapes）組合出每個表情的完成度；th 是過關門檻。
+   有些動作（皺眉、挑眉、鼓臉頰）的 blendshape 數值偏弱，所以另外加 geo：
+   和開局倒數時記下的「平常臉」比，用特徵點距離算出的完成度。兩者取較大的。 */
 const CHALLENGES = [
   { id: "smile", name: "微笑", emoji: "😄", hint: "嘴角往兩邊上揚", th: 0.55, score: b => avg(b.mouthSmileLeft, b.mouthSmileRight) },
   { id: "surprise", name: "張嘴驚訝", emoji: "😮", hint: "嘴巴張大、眉毛往上", th: 0.45, score: b => 0.65 * b.jawOpen + 0.35 * b.browInnerUp },
-  { id: "frown", name: "皺眉", emoji: "😠", hint: "把兩邊眉毛往中間壓", th: 0.45, score: b => avg(b.browDownLeft, b.browDownRight) },
+  { id: "frown", name: "皺眉", emoji: "😠", hint: "把兩邊眉毛往中間壓", th: 0.45, score: b => avg(b.browDownLeft, b.browDownRight),
+    geo: g => 0.7 * g.browLower / 0.10 + 0.7 * g.browSqueeze / 0.07 },
   { id: "pucker", name: "嘟嘴", emoji: "😗", hint: "嘴唇往前噘起", th: 0.6, score: b => b.mouthPucker },
   { id: "wink", name: "單眼眨眼", emoji: "😉", hint: "閉一隻眼，另一隻睜開", th: 0.45, score: b => Math.abs(b.eyeBlinkLeft - b.eyeBlinkRight) },
-  { id: "puff", name: "鼓起臉頰", emoji: "🐡", hint: "閉上嘴，把空氣吹進臉頰", th: 0.25, score: b => b.cheekPuff },
-  { id: "brow", name: "挑眉", emoji: "🤨", hint: "把眉毛往上抬", th: 0.5, score: b => avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight) },
+  { id: "puff", name: "鼓起臉頰", emoji: "🐡", hint: "閉上嘴，把空氣吹進臉頰", th: 0.18, score: b => b.cheekPuff,
+    geo: (g, b) => (b.jawOpen < 0.3 && avg(b.mouthSmileLeft, b.mouthSmileRight) < 0.3 ? g.cheekWiden / 0.04 : 0) },
+  { id: "brow", name: "挑眉", emoji: "🤨", hint: "把眉毛往上抬", th: 0.5, score: b => avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight),
+    geo: g => g.browRaise / 0.12 },
   { id: "press", name: "抿嘴", emoji: "😶", hint: "嘴唇往內收、壓緊", th: 0.4, score: b => Math.max(avg(b.mouthPressLeft, b.mouthPressRight), avg(b.mouthRollLower, b.mouthRollUpper)) },
 ];
+/* 完成度：1 代表剛好過關。g 是和平常臉比較的幾何變化，沒有平常臉（例如照片模式）時只看 blendshape */
+const ratioOf = (c, b, g) => Math.max(c.score(b) / c.th, c.geo && g ? c.geo(g, b) : 0);
+
+/* ---------- 臉部幾何：MediaPipe 478 點的編號 ---------- */
+const P = { rEyeOut: 33, rEyeIn: 133, lEyeIn: 362, lEyeOut: 263, rBrow: [105, 66], lBrow: [334, 296], rBrowIn: 107, lBrowIn: 336, cheeks: [[58, 288], [132, 361], [205, 425]] };
+function measure(lm, aspect) {
+  const pt = i => ({ x: lm[i].x * aspect, y: lm[i].y });
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const unit = dist(pt(P.rEyeOut), pt(P.lEyeOut)); // 兩眼外眼角的距離當單位，離鏡頭遠近就不影響
+  // 眉毛到「眼角連線中點」的距離：用眼角不用眼皮，眨眼才不會被當成挑眉
+  const rEye = mid(pt(P.rEyeOut), pt(P.rEyeIn)), lEye = mid(pt(P.lEyeIn), pt(P.lEyeOut));
+  const browH = avg(...P.rBrow.map(i => dist(pt(i), rEye)), ...P.lBrow.map(i => dist(pt(i), lEye))) / unit;
+  const browGap = dist(pt(P.rBrowIn), pt(P.lBrowIn)) / unit;
+  const cheekW = avg(...P.cheeks.map(([a, b]) => dist(pt(a), pt(b)))) / unit;
+  return { browH, browGap, cheekW };
+}
+const median = v => { const a = [...v].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+function compare(m, base) {
+  if (!m || !base) return null;
+  const pos = v => Math.max(0, v);
+  return {
+    browRaise: pos(m.browH / base.browH - 1),
+    browLower: pos(1 - m.browH / base.browH),
+    browSqueeze: pos(1 - m.browGap / base.browGap),
+    cheekWiden: pos(m.cheekW / base.cheekW - 1),
+  };
+}
+
 const ROUNDS = 8, TIME_LIMIT = 6000, HOLD_NEEDED = 1000, GOAL_AT = 87; // 量表的虛線在 87% 的位置
 
 const NAMES = {
@@ -32,7 +66,9 @@ const NAMES = {
 };
 
 let fileset, videoMarker, imageMarker, stream, raf, drawer;
-let lastVideoTime = -1, lastBlend = null, faceSeen = false;
+let lastVideoTime = -1, lastBlend = null, lastMeasure = null, faceSeen = false;
+let baseline = null, calib = [];       // 平常臉：開局倒數時收集的量測取中位數
+const DEBUG = new URLSearchParams(location.search).has("debug");
 const game = { runId: 0, phase: "idle", order: [], round: 0, start: 0, hold: 0, total: 0, combo: 0, results: [], history: [], lastTick: 0 };
 
 function status(id, msg, error = false) { $(id).textContent = msg; $(id).classList.toggle("error", error); }
@@ -80,6 +116,8 @@ function loop() {
     faceSeen = Boolean(res.faceLandmarks?.length);
     if (faceSeen) {
       lastBlend = toMap(res.faceBlendshapes[0].categories);
+      lastMeasure = measure(res.faceLandmarks[0], video.videoWidth / video.videoHeight);
+      if (calibrating() && lastMeasure) calib.push(lastMeasure);
       if ($("mesh").checked) {
         const lm = res.faceLandmarks[0];
         drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_TESSELATION, { color: "rgba(255,255,255,.35)", lineWidth: 0.6 });
@@ -89,18 +127,41 @@ function loop() {
         drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, { color: "#7fdcc6", lineWidth: 2 });
         drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, { color: "#7fdcc6", lineWidth: 2 });
       }
-    } else lastBlend = null;
+    } else { lastBlend = null; lastMeasure = null; }
   }
+  // 倒數時沒拍到臉：用進入遊戲後最先拍到的 20 幀當平常臉
+  if (!baseline && game.phase === "play" && lastMeasure && calib.length < 20) { calib.push(lastMeasure); if (calib.length >= 20) setBaseline(); }
   tick(performance.now());
+  if (DEBUG) showDebug();
   raf = requestAnimationFrame(loop);
 }
 
+function calibrating() { return game.phase === "countdown" && game.round === 0 && !baseline; }
+function setBaseline() {
+  if (!calib.length) return;
+  baseline = Object.fromEntries(Object.keys(calib[0]).map(k => [k, median(calib.map(m => m[k]))]));
+}
+function showDebug() {
+  let el = $("debug");
+  if (!el) { el = document.createElement("pre"); el.id = "debug"; el.className = "debug"; document.body.append(el); }
+  const g = compare(lastMeasure, baseline), b = lastBlend;
+  const f = v => (v * 100).toFixed(1).padStart(5);
+  el.textContent = !b ? "沒有偵測到臉" : [
+    `平常臉 ${baseline ? "已記錄" : `收集中（${calib.length}）`}`,
+    g ? `挑眉 +${f(g.browRaise)}%  眉下壓 ${f(g.browLower)}%  眉靠近 ${f(g.browSqueeze)}%  臉頰變寬 ${f(g.cheekWiden)}%` : "",
+    `browDown ${f(avg(b.browDownLeft, b.browDownRight))}  browUp ${f(avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight))}  cheekPuff ${f(b.cheekPuff)}  jawOpen ${f(b.jawOpen)}`,
+    ...CHALLENGES.map(c => `${c.name.padEnd(5, "　")} ${f(ratioOf(c, b, g))}%`),
+  ].filter(Boolean).join("\n");
+}
 function shuffle(list) { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function newGame() {
   game.runId++;
+  baseline = null; calib = []; // 每局重新記一次平常臉（光線、位置可能變了）
   Object.assign(game, { order: shuffle(CHALLENGES).slice(0, ROUNDS), round: 0, total: 0, combo: 0, results: [], history: [] });
   $("result").hidden = true; $("game").hidden = false; $("hud").hidden = false; $("quit").hidden = false;
-  $("score-label").textContent = "0 分"; showTarget(game.order[0]); countdown(3, beginRound);
+  $("score-label").textContent = "0 分"; showTarget(game.order[0]);
+  $("t-hint").textContent = "倒數時請放鬆、正對鏡頭，AI 會先記住你平常的臉";
+  countdown(3, () => { setBaseline(); beginRound(); });
 }
 function showTarget(c) {
   $("t-emoji").textContent = c.emoji; $("t-name").textContent = c.name; $("t-hint").textContent = c.hint;
@@ -128,7 +189,7 @@ function setMeter(ratio) {
 function tick(now) {
   if (game.phase !== "play") return;
   const c = game.order[game.round], dt = now - game.lastTick; game.lastTick = now;
-  const elapsed = now - game.start, ratio = lastBlend ? c.score(lastBlend) / c.th : 0;
+  const elapsed = now - game.start, ratio = lastBlend ? ratioOf(c, lastBlend, compare(lastMeasure, baseline)) : 0;
   setMeter(ratio);
   $("time-left").textContent = `${Math.max(0, (TIME_LIMIT - elapsed) / 1000).toFixed(1)} 秒`;
   $("t-hint").textContent = faceSeen ? c.hint : "找不到臉：正對鏡頭、讓光線亮一點";
@@ -242,7 +303,7 @@ function renderRanking(b) {
     li.append(name, bar, val); return li;
   }));
   $("checks").replaceChildren(...CHALLENGES.map(c => {
-    const ratio = c.score(b) / c.th, el = document.createElement("div"); el.className = ratio >= 1 ? "check pass" : "check";
+    const ratio = ratioOf(c, b, null), el = document.createElement("div"); el.className = ratio >= 1 ? "check pass" : "check";
     el.innerHTML = `<span aria-hidden="true">${c.emoji}</span>${c.name}<b>${ratio >= 1 ? "過關" : Math.round(Math.min(ratio, 1) * 100) + "%"}</b>`;
     return el;
   }));
