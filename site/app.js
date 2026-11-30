@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const avg = (...v) => v.reduce((a, b) => a + b, 0) / v.length;
 
 /* 題目：用 52 種臉部動作（blendshapes）組合出每個表情的完成度；th 是過關門檻。
-   有些動作（皺眉、挑眉、鼓臉頰）的 blendshape 數值偏弱，所以另外加 geo：
+   有些動作（皺眉、挑眉）的 blendshape 數值偏弱，所以另外加 geo：
    和開局放鬆時記下的「平常臉」比，用特徵點距離算出的完成度。兩者取較大的。 */
 const CHALLENGES = [
   { id: "smile", name: "微笑", emoji: "😄", hint: "嘴角往兩邊上揚", th: 0.55, score: b => avg(b.mouthSmileLeft, b.mouthSmileRight) },
@@ -16,8 +16,8 @@ const CHALLENGES = [
     geo: g => 0.7 * g.browLower / 0.10 + 0.7 * g.browSqueeze / 0.07 },
   { id: "pucker", name: "嘟嘴", emoji: "😗", hint: "嘴唇往前噘起", th: 0.6, score: b => b.mouthPucker },
   { id: "wink", name: "單眼眨眼", emoji: "😉", hint: "閉一隻眼，另一隻睜開", th: 0.45, score: b => Math.abs(b.eyeBlinkLeft - b.eyeBlinkRight) },
-  { id: "puff", name: "鼓起臉頰", emoji: "🐡", hint: "閉上嘴，把空氣吹進臉頰", th: 0.18, score: b => b.cheekPuff,
-    geo: (g, b) => (b.jawOpen < 0.3 && avg(b.mouthSmileLeft, b.mouthSmileRight) < 0.3 ? g.cheekWiden / 0.04 : 0) },
+  // 嘴巴歪一邊取代「鼓起臉頰」：cheekPuff 的數值太弱，實測幾乎做不出來；往左或往右歪都算
+  { id: "side", name: "嘴巴歪一邊", emoji: "😏", hint: "把嘴巴往左或往右推", th: 0.45, score: b => Math.max(b.mouthLeft, b.mouthRight) },
   { id: "brow", name: "挑眉", emoji: "🤨", hint: "把眉毛往上抬", th: 0.5, score: b => avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight),
     geo: g => g.browRaise / 0.12 },
   { id: "close", name: "閉上雙眼", emoji: "😌", hint: "兩隻眼睛都閉起來，聽到叮一聲就穿過了", th: 0.55, score: b => Math.min(b.eyeBlinkLeft, b.eyeBlinkRight) },
@@ -27,7 +27,7 @@ const CHALLENGES = [
 const ratioOf = (c, b, g) => Math.max(c.score(b) / c.th, c.geo && g ? c.geo(g, b) : 0);
 
 /* ---------- 臉部幾何：MediaPipe 478 點的編號 ---------- */
-const P = { rEyeOut: 33, rEyeIn: 133, lEyeIn: 362, lEyeOut: 263, rBrow: [105, 66], lBrow: [334, 296], rBrowIn: 107, lBrowIn: 336, cheeks: [[58, 288], [132, 361], [205, 425]] };
+const P = { rEyeOut: 33, rEyeIn: 133, lEyeIn: 362, lEyeOut: 263, rBrow: [105, 66], lBrow: [334, 296], rBrowIn: 107, lBrowIn: 336 };
 function measure(lm, aspect) {
   const pt = i => ({ x: lm[i].x * aspect, y: lm[i].y });
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -37,8 +37,7 @@ function measure(lm, aspect) {
   const rEye = mid(pt(P.rEyeOut), pt(P.rEyeIn)), lEye = mid(pt(P.lEyeIn), pt(P.lEyeOut));
   const browH = avg(...P.rBrow.map(i => dist(pt(i), rEye)), ...P.lBrow.map(i => dist(pt(i), lEye))) / unit;
   const browGap = dist(pt(P.rBrowIn), pt(P.lBrowIn)) / unit;
-  const cheekW = avg(...P.cheeks.map(([a, b]) => dist(pt(a), pt(b)))) / unit;
-  return { browH, browGap, cheekW };
+  return { browH, browGap };
 }
 const median = v => { const a = [...v].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
 function compare(m, base) {
@@ -48,7 +47,6 @@ function compare(m, base) {
     browRaise: pos(m.browH / base.browH - 1),
     browLower: pos(1 - m.browH / base.browH),
     browSqueeze: pos(1 - m.browGap / base.browGap),
-    cheekWiden: pos(m.cheekW / base.cheekW - 1),
   };
 }
 
@@ -147,8 +145,8 @@ function showDebug() {
   const f = v => (v * 100).toFixed(1).padStart(5);
   el.textContent = !b ? "沒有偵測到臉" : [
     `平常臉 ${baseline ? "已記錄" : `收集中（${calib.length}）`}`,
-    g ? `挑眉 +${f(g.browRaise)}%  眉下壓 ${f(g.browLower)}%  眉靠近 ${f(g.browSqueeze)}%  臉頰變寬 ${f(g.cheekWiden)}%` : "",
-    `browDown ${f(avg(b.browDownLeft, b.browDownRight))}  browUp ${f(avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight))}  cheekPuff ${f(b.cheekPuff)}  jawOpen ${f(b.jawOpen)}`,
+    g ? `挑眉 +${f(g.browRaise)}%  眉下壓 ${f(g.browLower)}%  眉靠近 ${f(g.browSqueeze)}%` : "",
+    `browDown ${f(avg(b.browDownLeft, b.browDownRight))}  browUp ${f(avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight))}  mouthSide ${f(Math.max(b.mouthLeft, b.mouthRight))}  jawOpen ${f(b.jawOpen)}`,
     ...CHALLENGES.map(c => `${c.name.padEnd(5, "　")} ${f(ratioOf(c, b, g))}%`),
   ].filter(Boolean).join("\n");
 }
