@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="表情做得越用力，球飛得越高，對準木牆的缺口才穿得過去。AI 在瀏覽器裡即時偵測臉部動作，畫面不會上傳。">
+  <meta name="description" content="做出牆上的表情，球就會升到缺口、穿過木牆。AI 在瀏覽器裡即時偵測臉部動作，畫面不會上傳。">
   <meta name="theme-color" content="#ffe3ef">
   <title>表情挑戰｜用表情穿過木牆</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%93%B8%3C/text%3E%3C/svg%3E">
@@ -34,8 +34,8 @@
 
           <div class="cover" id="cover">
             <p class="cover-door" aria-hidden="true">🧱</p>
-            <h1>用表情把球送進牆的缺口</h1>
-            <p>表情做得越用力，球就飛得越高。木牆一道道推過來，球對準缺口才穿得過去，沒對準就會被擋住。60 秒內看你能穿過幾道牆。</p>
+            <h1>做出牆上的表情，穿過木牆</h1>
+            <p>木牆一道道推過來，牆上寫著一個表情。做出那個表情，球就會升到高處的缺口穿過去；做不出來就會被牆擋住。60 秒內看你能穿過幾道牆。</p>
             <ul class="promise">
               <li>畫面只在你的瀏覽器裡處理，<b>不會上傳、不會存檔</b></li>
               <li>光線充足、正臉對著鏡頭比較準</li>
@@ -65,10 +65,10 @@
             <span class="now-emoji" id="t-emoji" aria-hidden="true">❓</span>
             <div>
               <p class="t-name" id="t-name">按下開始</p>
-              <p class="t-level" id="t-level">牆上會寫表情和力道</p>
+              <p class="t-level" id="t-level">牆上會寫一個表情</p>
             </div>
           </div>
-          <p class="t-hint" id="t-hint">輕輕＝球停在下面，一半＝中間，用力＝上面</p>
+          <p class="t-hint" id="t-hint">做出表情，球就會升到缺口</p>
           <p class="t-label">接下來</p>
           <ol class="queue" id="queue"><li class="empty">開始後會列出接下來的牆</li></ol>
         </div>
@@ -114,7 +114,7 @@
       <div class="photo-right">
         <h3>這張照片最明顯的臉部動作</h3>
         <ol class="ranking" id="ranking"><li class="empty">選一張照片後，這裡會列出前 10 名</li></ol>
-        <h3>這張臉每個表情的力道</h3>
+        <h3>這張臉能穿過哪些牆</h3>
         <div class="checks" id="checks"></div>
       </div>
     </section>
@@ -123,7 +123,7 @@
       <summary>關於這個作品</summary>
       <div class="about-body">
         <p>使用 Google 的 MediaPipe Face Landmarker，在瀏覽器裡即時找出 478 個臉部特徵點，並算出 52 種臉部動作的強度（例如嘴角上揚、眉毛下壓、下巴張開）。每個表情由幾種動作組合判斷，例如「驚訝」看下巴張開與眉毛上揚。</p>
-        <p>開局會先記住你放鬆時的臉。表情的強度決定球的高度，木牆是用 CSS 3D 做的，不需要額外的 3D 函式庫。挑眉、皺眉、鼓臉頰這幾個比較細微的動作，會拿特徵點之間的距離和你的平常臉比較，不同臉型也能判斷。</p>
+        <p>開局會先記住你放鬆時的臉。表情做得越像，球升得越高，木牆是用 CSS 3D 做的，不需要額外的 3D 函式庫。挑眉、皺眉、鼓臉頰這幾個比較細微的動作，會拿特徵點之間的距離和你的平常臉比較，不同臉型也能判斷。</p>
         <p>這個遊戲只判斷你<b>做了什麼臉部動作</b>，不推論你的情緒、個性或身分。鏡頭畫面與照片都不會離開你的裝置，也沒有伺服器。</p>
         <p class="links"><a href="https://github.com/Yunyuhu/Expression-Challenge">原始碼</a><a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker">MediaPipe Face Landmarker</a><a href="https://yunyu-web-digital-profile.vercel.app">作者作品集</a></p>
       </div>

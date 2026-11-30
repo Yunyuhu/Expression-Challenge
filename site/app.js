@@ -15,12 +15,12 @@ const CHALLENGES = [
   { id: "frown", name: "皺眉", emoji: "😠", hint: "把兩邊眉毛往中間壓", th: 0.45, score: b => avg(b.browDownLeft, b.browDownRight),
     geo: g => 0.7 * g.browLower / 0.10 + 0.7 * g.browSqueeze / 0.07 },
   { id: "pucker", name: "嘟嘴", emoji: "😗", hint: "嘴唇往前噘起", th: 0.6, score: b => b.mouthPucker },
-  { id: "wink", name: "單眼眨眼", emoji: "😉", hint: "閉一隻眼，另一隻睜開", th: 0.45, onlyStrong: true, score: b => Math.abs(b.eyeBlinkLeft - b.eyeBlinkRight) },
+  { id: "wink", name: "單眼眨眼", emoji: "😉", hint: "閉一隻眼，另一隻睜開", th: 0.45, score: b => Math.abs(b.eyeBlinkLeft - b.eyeBlinkRight) },
   { id: "puff", name: "鼓起臉頰", emoji: "🐡", hint: "閉上嘴，把空氣吹進臉頰", th: 0.18, score: b => b.cheekPuff,
     geo: (g, b) => (b.jawOpen < 0.3 && avg(b.mouthSmileLeft, b.mouthSmileRight) < 0.3 ? g.cheekWiden / 0.04 : 0) },
   { id: "brow", name: "挑眉", emoji: "🤨", hint: "把眉毛往上抬", th: 0.5, score: b => avg(b.browInnerUp, b.browOuterUpLeft, b.browOuterUpRight),
     geo: g => g.browRaise / 0.12 },
-  { id: "close", name: "閉上雙眼", emoji: "😌", hint: "兩隻眼睛都閉起來，聽到叮一聲就穿過了", th: 0.55, onlyStrong: true, score: b => Math.min(b.eyeBlinkLeft, b.eyeBlinkRight) },
+  { id: "close", name: "閉上雙眼", emoji: "😌", hint: "兩隻眼睛都閉起來，聽到叮一聲就穿過了", th: 0.55, score: b => Math.min(b.eyeBlinkLeft, b.eyeBlinkRight) },
   { id: "press", name: "抿嘴", emoji: "😶", hint: "嘴唇往內收、壓緊", th: 0.4, score: b => Math.max(avg(b.mouthPressLeft, b.mouthPressRight), avg(b.mouthRollLower, b.mouthRollUpper)) },
 ];
 /* 完成度：1 代表剛好過關。g 是和平常臉比較的幾何變化，沒有平常臉（例如照片模式）時只看 blendshape */
@@ -55,8 +55,7 @@ function compare(m, base) {
 const TIME_LIMIT = 60000, SKIPS = 3, UNSTICK_HOLD = 300;
 const TRAVEL_START = 4000, TRAVEL_MIN = 2500, TRAVEL_STEP = 120; // 牆從遠處推到面前的時間，越後面越快
 const RELAX_NEEDED = 1500, RELAX_GIVE_UP = 8000; // 放鬆要撐 1.5 秒；8 秒還判斷不出來就只看臉有沒有靜止
-const LEVELS = [{ v: 0.35, word: "輕輕", where: "球停在下面" }, { v: 0.65, word: "一半", where: "球停在中間" }, { v: 0.95, word: "用力", where: "球升到上面" }];
-const GAP_HALF = 0.15;            // 缺口上下各留 15% 的容錯
+const GAP = 0.9, GAP_HALF = 0.15; // 缺口固定在高處（75%～105%）：做出表情、球升上去就能穿過，不用控制力道
 const FULL_AT = 1.15;             // 完成度到門檻的 1.15 倍時，球飛到最高
 const yOf = level => 88 - 76 * level; // 力道 0～1 對應到畫面高度（%），0 在下、1 在上
 
@@ -180,13 +179,12 @@ function newGame() {
   $("time-left").textContent = `⏱ ${(TIME_LIMIT / 1000).toFixed(1)}`; $("time-left").classList.remove("low"); $("gate-count").textContent = "🧱 0";
   renderSkips(); setSkipEnabled(false);
   showNow({ emoji: "😐", name: "先放鬆", hint: "臉放鬆、正對鏡頭，AI 會先記住你平常的臉" }, "準備中");
-  renderQueue(); tip("先放鬆，正對鏡頭", 0); setBand(null);
+  renderQueue(); tip("先放鬆，正對鏡頭", 0); setBand(false);
 }
 function makeSpec() {
   const pool = CHALLENGES.filter(c => c !== game.last);
   const c = pool[Math.floor(Math.random() * pool.length)]; game.last = c;
-  const level = c.onlyStrong ? LEVELS[2] : LEVELS[Math.floor(Math.random() * LEVELS.length)];
-  return { c, level };
+  return { c };
 }
 function tip(text, progress) {
   $("frame-tip").hidden = !text; $("tip-text").textContent = text || "";
@@ -200,20 +198,20 @@ function renderSkips() {
   }));
   $("skip-cards").setAttribute("aria-label", `剩下 ${game.skips} 張跳過卡`); $("fab-skips").textContent = game.skips;
 }
-function showNow(c, levelText) {
-  $("t-emoji").textContent = c.emoji; $("t-name").textContent = c.name; $("t-level").textContent = levelText; $("t-hint").textContent = c.hint;
+function showNow(c, status) {
+  $("t-emoji").textContent = c.emoji; $("t-name").textContent = c.name; $("t-level").textContent = status; $("t-hint").textContent = c.hint;
 }
 function renderQueue() {
   const next = [...game.walls.filter(w => w.state === "come").slice(1), ...game.upcoming].slice(0, 3);
-  $("queue").replaceChildren(...next.map(({ c, level }) => {
+  $("queue").replaceChildren(...next.map(({ c }) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span aria-hidden="true">${c.emoji}</span><span>${c.name}</span><b>${level.word}</b>`;
+    li.innerHTML = `<span aria-hidden="true">${c.emoji}</span><span>${c.name}</span>`;
     return li;
   }));
 }
-function setBand(level) {
-  const band = $("v-band"); band.hidden = level == null; if (level == null) return;
-  const top = Math.max(0, yOf(level.v + GAP_HALF)), bottom = Math.min(100, yOf(level.v - GAP_HALF));
+function setBand(show) {
+  const band = $("v-band"); band.hidden = !show; if (!show) return;
+  const top = Math.max(0, yOf(GAP + GAP_HALF)), bottom = Math.min(100, yOf(GAP - GAP_HALF));
   // vmeter 本身佔畫面 12%～88%，換算成它自己的百分比
   band.style.top = `${(top - 12) / 76 * 100}%`; band.style.height = `${(bottom - top) / 76 * 100}%`;
 }
@@ -221,7 +219,7 @@ function setBand(level) {
 /* ---------- 立體木牆：每道牆是上下兩塊有厚度的木板，中間留缺口 ---------- */
 function buildWall(spec) {
   const el = document.createElement("div"); el.className = "wall";
-  const gapTop = Math.max(0, yOf(spec.level.v + GAP_HALF)), gapBottom = Math.min(100, yOf(spec.level.v - GAP_HALF));
+  const gapTop = Math.max(0, yOf(GAP + GAP_HALF)), gapBottom = Math.min(100, yOf(GAP - GAP_HALF));
   const plank = (cls, top, height) => {
     const p = document.createElement("div"); p.className = `plank ${cls}`; p.style.top = `${top}%`; p.style.height = `${height}%`;
     p.innerHTML = '<i class="face front"></i><i class="face side"></i><i class="face edge"></i>';
@@ -229,7 +227,7 @@ function buildWall(spec) {
   };
   const upper = plank("upper", -14, gapTop + 14), lower = plank("lower", gapBottom, 114 - gapBottom);
   const label = document.createElement("span"); label.className = "wall-label";
-  label.innerHTML = `<span>${spec.c.emoji}</span><b>${spec.level.word}</b>`;
+  label.innerHTML = `<span>${spec.c.emoji}</span><b>${spec.c.name}</b>`;
   (gapTop > 30 ? upper : lower).querySelector(".front").append(label);
   if (gapTop <= 30) label.classList.add("on-lower");
   el.append(upper, lower);
@@ -295,9 +293,9 @@ function tick(now) {
   setBall(game.ball);
 
   if (front) {
-    const inGap = Math.abs(game.ball - front.level.v) <= GAP_HALF;
+    const inGap = Math.abs(game.ball - GAP) <= GAP_HALF;
     $("ball").classList.toggle("aligned", inGap);
-    showNow(front.c, `力道：${front.level.word}（${front.level.where}）`); setBand(front.level);
+    showNow(front.c, inGap ? "球進到缺口了，撐住！" : "做出表情，球就會升到缺口"); setBand(true);
     if (!faceSeen) $("t-hint").textContent = "找不到臉：正對鏡頭、讓光線亮一點";
     if (front.state === "come") {
       const travel = Math.max(TRAVEL_MIN, TRAVEL_START - TRAVEL_STEP * game.passed);
@@ -325,7 +323,7 @@ function passWall(w, now) {
   const stuck = w.arriveAt && now > w.arriveAt ? (now - w.arriveAt) / 1000 : 0;
   w.state = "pass"; w.el.classList.remove("stuck"); w.p = Math.max(w.p, 1);
   game.passed++;
-  game.results.push({ c: w.c, level: w.level, passed: true, stuck, shot: stream ? snapshot() : null });
+  game.results.push({ c: w.c, passed: true, stuck, shot: stream ? snapshot() : null });
   $("gate-count").textContent = `🧱 ${game.passed}`;
   $("flash").classList.remove("go"); void $("flash").offsetWidth; $("flash").classList.add("go");
   beep("open"); stamp(stuck < 0.05 ? "穿過！" : game.passed % 5 === 0 ? `${game.passed} 道！` : "過了！");
@@ -336,14 +334,14 @@ function skipWall() {
   if (game.phase !== "play" || game.skips <= 0 || !w) return;
   game.skips--; renderSkips(); setSkipEnabled(true);
   const now = performance.now();
-  game.results.push({ c: w.c, level: w.level, passed: false, skipped: true, stuck: w.arriveAt ? (now - w.arriveAt) / 1000 : 0, shot: null });
+  game.results.push({ c: w.c, passed: false, skipped: true, stuck: w.arriveAt ? (now - w.arriveAt) / 1000 : 0, shot: null });
   w.state = "pass"; w.p = Math.max(w.p, 1); w.el.classList.remove("stuck"); w.el.classList.add("kicked");
   beep("skip"); stamp("跳過！", "miss"); tip(""); renderQueue();
 }
 function endRun() {
   const w = frontWall();
   // 時間到時擋住你的那道牆也記下來，結算才看得到卡在哪
-  if (w && w.state === "stuck") game.results.push({ c: w.c, level: w.level, passed: false, stuckEnd: true, stuck: (performance.now() - w.arriveAt) / 1000, shot: null });
+  if (w && w.state === "stuck") game.results.push({ c: w.c, passed: false, stuckEnd: true, stuck: (performance.now() - w.arriveAt) / 1000, shot: null });
   game.runId++;
   showResults();
 }
@@ -369,13 +367,13 @@ function showResults() {
   const stuckEnd = game.results.find(r => r.stuckEnd);
   $("result-sub").textContent = [
     `直接穿過 ${clean} 道`, `被擋住後才過 ${passed.length - clean} 道`, `跳過 ${skipped} 次`,
-    stuckEnd ? `最後卡在「${stuckEnd.c.name}・${stuckEnd.level.word}」` : "",
+    stuckEnd ? `最後卡在「${stuckEnd.c.name}」` : "",
     !isRecord && prev ? `最高紀錄 ${prev} 道` : "",
   ].filter(Boolean).join("・");
   $("strip").replaceChildren(...(game.results.length ? game.results : [{ c: { emoji: "🧱", name: "還沒開始穿牆" }, empty: true }]).map(r => {
     const card = document.createElement("figure"); card.className = "shot";
     const pic = r.shot ? Object.assign(document.createElement("img"), { src: r.shot, alt: `${r.c.name} 穿過牆的瞬間` }) : Object.assign(document.createElement("div"), { className: "blank", textContent: r.c.emoji });
-    const cap = document.createElement("p"); cap.textContent = r.empty ? r.c.name : `${r.c.name}・${r.level.word}`;
+    const cap = document.createElement("p"); cap.textContent = r.c.name;
     const tag = document.createElement("span"); tag.textContent = r.empty ? "" : r.passed ? (r.stuck < 0.05 ? "直接過" : `擋 ${r.stuck.toFixed(1)}s`) : r.skipped ? "跳過" : "卡住"; cap.append(tag);
     card.append(pic, cap); return card;
   }));
@@ -385,7 +383,7 @@ function showResults() {
     const val = document.createElement("span"); val.className = "bar-val"; val.textContent = r.stuck < 0.05 ? "0" : `${r.stuck.toFixed(1)}s`;
     const col = document.createElement("div"); col.className = r.passed ? (r.stuck < 0.05 ? "bar-col clean" : "bar-col") : "bar-col miss";
     col.style.height = `${Math.max(4, r.stuck / maxT * 100)}%`;
-    col.title = `${r.c.name}・${r.level.word}：${r.passed ? (r.stuck < 0.05 ? "直接穿過" : `擋住 ${r.stuck.toFixed(1)} 秒後穿過`) : r.skipped ? "跳過" : "卡住"}`;
+    col.title = `${r.c.name}：${r.passed ? (r.stuck < 0.05 ? "直接穿過" : `擋住 ${r.stuck.toFixed(1)} 秒後穿過`) : r.skipped ? "跳過" : "卡住"}`;
     const emo = document.createElement("span"); emo.className = "bar-emo"; emo.textContent = r.c.emoji; emo.title = r.c.name;
     bar.append(val, col, emo); return bar;
   }));
@@ -403,7 +401,7 @@ async function downloadStrip() {
     x.fillStyle = "#fff"; x.fillRect(left, top, W, W + 40);
     if (r.shot) { const img = new Image(); img.src = r.shot; await img.decode(); x.drawImage(img, left + 8, top + 8, W - 16, W - 16); }
     else { x.fillStyle = "#f3eef5"; x.fillRect(left + 8, top + 8, W - 16, W - 16); x.font = "64px sans-serif"; x.fillStyle = "#2d2833"; x.fillText(r.c.emoji, left + W / 2 - 34, top + W / 2 + 20); }
-    x.fillStyle = "#2d2833"; x.font = "bold 17px sans-serif"; x.fillText(`${r.c.name}・${r.level.word}  ${r.passed ? "" : "跳過"}`, left + 10, top + W + 28);
+    x.fillStyle = "#2d2833"; x.font = "bold 17px sans-serif"; x.fillText(`${r.c.name}  ${r.passed ? "" : "跳過"}`, left + 10, top + W + 28);
   }
   c.toBlob(blob => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "表情挑戰.png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, "image/png");
 }
@@ -440,11 +438,11 @@ function renderRanking(b) {
     li.append(name, bar, val); return li;
   }));
   $("checks").replaceChildren(...CHALLENGES.map(c => {
-    // 和遊戲一樣換算成球的高度，並標出這個力道能穿過哪種缺口
+    // 和遊戲一樣換算成球的高度，看球能不能升進缺口
     const level = Math.min(1, ratioOf(c, b, null) / FULL_AT), el = document.createElement("div");
-    const fits = LEVELS.filter(l => Math.abs(level - l.v) <= GAP_HALF).map(l => l.word);
-    el.className = fits.length ? "check pass" : "check";
-    el.innerHTML = `<span aria-hidden="true">${c.emoji}</span>${c.name}<b>${Math.round(level * 100)}%${fits.length ? `・${fits.join("、")}` : ""}</b>`;
+    const fits = level >= GAP - GAP_HALF;
+    el.className = fits ? "check pass" : "check";
+    el.innerHTML = `<span aria-hidden="true">${c.emoji}</span>${c.name}<b>${fits ? "穿得過" : Math.round(level / (GAP - GAP_HALF) * 100) + "%"}</b>`;
     return el;
   }));
 }
